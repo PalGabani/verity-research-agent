@@ -128,14 +128,31 @@ cd apps\api
 .\.venv\Scripts\ruff.exe check .
 ```
 
+## Recent API additions
+
+- `GET /research/runs?limit=&offset=` — paginated run listing.
+- `POST /research/runs/{id}/retry` — reset a failed/queued run and re-run the research graph.
+- `PATCH /research/runs/{id}/claims/{claim_id}` — edit a claim's text, excerpt, or status (human-in-the-loop).
+- `GET /research/runs/{id}/export` — download the run's Markdown report (`verity-run-{id}.md`).
+
+## Auto-commit and push
+
+Changes are committed and pushed on an interval so work does not sit uncommitted:
+
+- Local: `python scripts/auto_commit_push.py` (defaults to a 30-minute interval). Set `INTERVAL_MINUTES`, `COMMIT_MESSAGE`, `BRANCH`, `REMOTE`, or `DRY_RUN=1` as needed. `ONCE=1` runs a single iteration.
+- CI: `.github/workflows/auto-commit.yml` runs every 6 hours and on `workflow_dispatch`, committing with a generic timestamped message and pushing to `main` using `GITHUB_TOKEN`.
+
 ## Staged milestones
 
-- [x] **Foundation:** repository structure, local services, environment template, and setup docs
+- [x] **Foundation:** repository structure, local services, environment template, setup docs, and MIT license
 - [x] **Research desk:** responsive research interface and run-history views
 - [x] **Research workflow:** FastAPI and LangGraph planning, bounded Tavily search, and OpenAI claim extraction
 - [x] **Evidence reports:** source persistence, excerpt verification, explicit failed-run handling, and Markdown report generation
-- [ ] **Review and jobs:** human approval, background processing, progress updates, and recovery
-- [ ] **Portfolio and deployment:** evaluation fixtures, exports, migrations, and deployment guide
+- [x] **Data layer:** Alembic migrations for the `research_runs`, `sources`, and `claims` tables
+- [x] **API additions:** paginated run listing (`limit`/`offset`), failed-run retry, claim edit/approve, and Markdown report export
+- [x] **Auto-commit:** interval-based local scheduler (`scripts/auto_commit_push.py`) plus a scheduled GitHub Actions workflow (`.github/workflows/auto-commit.yml`)
+- [ ] **Review and jobs:** human approval controls, background processing, progress updates, and durable recovery
+- [ ] **Portfolio and deployment:** evaluation fixtures and deployment guide
 
 ## License
 

@@ -7,6 +7,12 @@ ClaimStatus = Literal["supported", "conflicting", "unverified"]
 RunStatus = Literal["queued", "running", "completed", "failed"]
 
 
+class ClaimUpdate(BaseModel):
+    text: str | None = Field(default=None, min_length=1, max_length=700)
+    excerpt: str | None = Field(default=None, max_length=1200)
+    status: ClaimStatus | None = None
+
+
 class ResearchQuestion(BaseModel):
     question: str = Field(min_length=12, max_length=500)
 

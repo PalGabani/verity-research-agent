@@ -1,16 +1,24 @@
 from contextlib import asynccontextmanager
 from typing import Annotated, cast
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import PlainTextResponse
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import settings
 from app.db import engine, get_db
 from app.models import Base, Claim, ResearchRun, Source
-from app.research import research_graph
-from app.schemas import ClaimRead, ResearchQuestion, RunDetail, RunSummary, SourceRead
+from app.research import _compose_report, research_graph
+from app.schemas import (
+    ClaimRead,
+    ClaimUpdate,
+    ResearchQuestion,
+    RunDetail,
+    RunSummary,
+    SourceRead,
+)
 
 
 @asynccontextmanager
@@ -41,6 +49,18 @@ def _source_read(source: Source) -> SourceRead:
         url=source.url,
         domain=source.domain,
         excerpt=source.content[:300],
+    )
+
+
+def _claim_read(claim: Claim) -> ClaimRead:
+    return ClaimRead(
+        id=claim.id,
+        text=claim.text,
+        status=cast(str, claim.status),
+        excerpt=claim.excerpt,
+        source_id=claim.source_id,
+        source_title=claim.source.title if claim.source else None,
+        source_url=claim.source.url if claim.source else None,
     )
 
 
@@ -93,12 +113,17 @@ def health(db: Annotated[Session, Depends(get_db)]):
 
 
 @app.get("/research/runs", response_model=list[RunSummary])
-def list_runs(db: Annotated[Session, Depends(get_db)]):
+def list_runs(
+    db: Annotated[Session, Depends(get_db)],
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+):
     runs = db.scalars(
         select(ResearchRun)
         .options(selectinload(ResearchRun.sources), selectinload(ResearchRun.claims))
         .order_by(ResearchRun.created_at.desc())
-        .limit(50)
+        .offset(offset)
+        .limit(limit)
     ).all()
     return [
         RunSummary(
@@ -144,3 +169,75 @@ def get_run(run_id: int, db: Annotated[Session, Depends(get_db)]):
     if run is None:
         raise HTTPException(status_code=404, detail="Research run not found.")
     return _run_detail(run)
+
+
+@app.patch("/research/runs/{run_id}/claims/{claim_id}", response_model=ClaimRead)
+def update_claim(
+    run_id: int,
+    claim_id: int,
+    payload: ClaimUpdate,
+    db: Annotated[Session, Depends(get_db)],
+):
+    run = _get_run_with_details(db, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Research run not found.")
+    claim = next((claim for claim in run.claims if claim.id == claim_id), None)
+    if claim is None:
+        raise HTTPException(status_code=404, detail="Claim not found.")
+    if payload.text is not None:
+        claim.text = payload.text.strip()
+    if payload.excerpt is not None:
+        claim.excerpt = payload.excerpt.strip()
+    if payload.status is not None:
+        claim.status = payload.status
+    db.add(claim)
+    db.commit()
+    db.refresh(claim)
+    return _claim_read(claim)
+
+
+@app.post("/research/runs/{run_id}/retry", response_model=RunDetail)
+def retry_run(run_id: int, db: Annotated[Session, Depends(get_db)]):
+    run = _get_run_with_details(db, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Research run not found.")
+    run.sources.clear()
+    run.claims.clear()
+    run.plan_json = None
+    run.report_markdown = None
+    run.error = None
+    run.status = "queued"
+    run.stage = "queued"
+    db.commit()
+
+    try:
+        research_graph.invoke({"run_id": run.id, "question": run.question})
+    except Exception as error:
+        db.rollback()
+        failed_run = db.get(ResearchRun, run.id)
+        if failed_run is not None:
+            failed_run.status = "failed"
+            failed_run.stage = "failed"
+            failed_run.error = str(error)[:2000]
+            db.commit()
+        raise HTTPException(status_code=502, detail=f"Research workflow failed: {error}") from error
+
+    db.expire_all()
+    completed_run = _get_run_with_details(db, run_id)
+    if completed_run is None:
+        raise HTTPException(status_code=500, detail="Research run disappeared after processing.")
+    return _run_detail(completed_run)
+
+
+@app.get("/research/runs/{run_id}/export")
+def export_run(run_id: int, db: Annotated[Session, Depends(get_db)]):
+    run = _get_run_with_details(db, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Research run not found.")
+    markdown = run.report_markdown or _compose_report(run)
+    filename = f"verity-run-{run_id}.md"
+    return PlainTextResponse(
+        content=markdown,
+        media_type="text/markdown",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )

@@ -187,6 +187,26 @@ export default function Home() {
     }
   }
 
+  async function handleRetry(run: ResearchRun) {
+    setError("");
+    setSubmitting(true);
+    try {
+      const response = await fetch(`${API_URL}/research/runs/${run.id}/retry`, {
+        method: "POST",
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => ({}))) as ApiError;
+        throw new Error(body.detail ?? "Retry failed.");
+      }
+      await loadRuns();
+      setSelectedRun(null);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not retry this run.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   const completedCount = runs.filter((run) => run.status === "completed").length;
   const sourceCount = runs.reduce((total, run) => total + (run.sources?.length ?? 0), 0);
 
@@ -281,7 +301,12 @@ export default function Home() {
           )}
 
           {selectedRun ? (
-            <ReportView run={selectedRun} onBack={() => setSelectedRun(null)} />
+            <ReportView
+              run={selectedRun}
+              onBack={() => setSelectedRun(null)}
+              onRetry={() => void handleRetry(selectedRun)}
+              retrying={submitting}
+            />
           ) : (
             <>
               <div className="page-heading">
@@ -396,7 +421,17 @@ function Metric({ icon, label, value }: { icon: React.ReactNode; label: string; 
   );
 }
 
-function ReportView({ run, onBack }: { run: ResearchRun; onBack: () => void }) {
+function ReportView({
+  run,
+  onBack,
+  onRetry,
+  retrying,
+}: {
+  run: ResearchRun;
+  onBack: () => void;
+  onRetry: () => void;
+  retrying: boolean;
+}) {
   const claims = run.claims ?? [];
   const sources = run.sources ?? [];
   const supported = claims.filter((claim) => claim.status === "supported").length;
@@ -410,6 +445,36 @@ function ReportView({ run, onBack }: { run: ResearchRun; onBack: () => void }) {
           <StatusPill status={run.status} />
         </div>
         <span className="report-date"><Clock3 size={14} /> Started {formatDate(run.created_at)}</span>
+      </div>
+
+      <div className="report-actions">
+        {run.report_markdown && (
+          <button
+            className="export-button"
+            onClick={() => {
+              window.open(`${API_URL}/research/runs/${run.id}/export`, "_blank");
+            }}
+          >
+            <FileText size={14} /> Export report
+          </button>
+        )}
+        {run.status === "failed" && (
+          <button
+            className="retry-button"
+            disabled={retrying}
+            onClick={onRetry}
+          >
+            {retrying ? (
+              <>
+                <LoaderCircle size={14} className="spin" /> Retrying
+              </>
+            ) : (
+              <>
+                <LoaderCircle size={14} /> Retry research
+              </>
+            )}
+          </button>
+        )}
       </div>
 
       {run.status === "failed" && (
