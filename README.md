@@ -137,10 +137,47 @@ cd apps\api
 
 ## Auto-commit and push
 
-Changes are committed and pushed on an interval so work does not sit uncommitted:
+Changes are committed and pushed on an interval so work does not sit
+uncommitted. A commit is created on every interval where changes exist —
+changes are never held back for a single batch commit at the end. Each commit
+uses a generic, timestamped checkpoint message and includes a summary of the
+changed files in its body.
 
-- Local: `python scripts/auto_commit_push.py` (defaults to a 30-minute interval). Set `INTERVAL_MINUTES`, `COMMIT_MESSAGE`, `BRANCH`, `REMOTE`, or `DRY_RUN=1` as needed. `ONCE=1` runs a single iteration.
-- CI: `.github/workflows/auto-commit.yml` runs every 6 hours and on `workflow_dispatch`, committing with a generic timestamped message and pushing to `main` using `GITHUB_TOKEN`.
+- Local: `python scripts/auto_commit_push.py` (defaults to a 30-minute interval).
+  Run `python scripts/auto_commit_push.py --once --dry-run` to preview what would
+  be committed without touching git. Press Ctrl+C to stop the loop.
+- CI: `.github/workflows/auto-commit.yml` runs every 6 hours and on
+  `workflow_dispatch`, running one scheduler iteration and pushing to `main`
+  using `GITHUB_TOKEN`.
+
+Configuration (environment variable or CLI flag):
+
+| Variable | CLI flag | Purpose | Default |
+|---|---|---|---|
+| `INTERVAL_MINUTES` | `--interval` | Minutes between commit attempts | `30` |
+| `COMMIT_MESSAGE` | `--message` | Base commit message | `chore: auto-save workspace checkpoint` |
+| `BRANCH` | `--branch` | Branch to commit and push | current branch |
+| `REMOTE` | `--remote` | Git remote name | `origin` |
+| `DRY_RUN` | `--dry-run` | Log actions without running git commands | `0` |
+| `ONCE` | `--once` | Perform a single iteration and exit | `0` |
+| `MAX_ITERATIONS` | `--max-iterations` | Stop after this many attempts | unlimited |
+| `LOG_FILE` | `--log-file` | Append log lines to this file | none |
+
+Examples:
+
+```powershell
+# Run once and preview (no git changes)
+python scripts/auto_commit_push.py --once --dry-run
+
+# Single checkpoint commit and push now
+python scripts/auto_commit_push.py --once
+
+# Loop with a 15-minute interval and a log file
+python scripts/auto_commit_push.py --interval 15 --log-file auto-commit.log
+
+# Stop after 10 attempts
+python scripts/auto_commit_push.py --max-iterations 10
+```
 
 ## Staged milestones
 
